@@ -25,6 +25,8 @@ Yapay zeka (Claude) ile ders dokümanlarından ayarlanabilir detayda özet ve de
 ## Kullanım
 - PDF, Word (.docx), metin dosyası, ders notu fotoğrafı seç veya metin yapıştır.
 - Detay seviyesini seç: Kısa → Maksimum. *Gelişmiş seçenekler*den biçim, kavram sözlüğü, sınav soruları vb. ekle.
+- **PDF indir**: Özeti düzgün biçimli bir PDF olarak indirir. iPhone'da paylaşım menüsü açılır, oradan **Dosyalara Kaydet**'i seç.
+- **İngilizceye çevir**: Özetin İngilizce çevirisini hazırlar. Üstteki Orijinal / English düğmesiyle iki dil arasında geçiş yapabilir, İngilizce hali de PDF olarak indirebilirsin.
 - Özet bittikten sonra alttaki kutudan takip isteği gönderebilirsin ("2. bölümü genişlet", "10 test sorusu yaz").
 - Uzun özetlerde sınır dolarsa **Kaldığı yerden devam et** düğmesi çıkar.
 - Özet yazılırken uygulamadan çıkma; iOS arka plandaki bağlantıyı keser.

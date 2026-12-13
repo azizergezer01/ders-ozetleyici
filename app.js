@@ -1,4 +1,5 @@
 import { Anthropic, marked, DOMPurify, mammoth } from "./vendor/libs.js";
+import { markdownToPdfBlob, preloadPdf } from "./pdf.js";
 
 /* ------------------------------------------------------------------ */
 /* Sabitler                                                            */
@@ -299,12 +300,22 @@ function costOf(model, u) {
 /* ------------------------------------------------------------------ */
 /* Çıktı                                                               */
 /* ------------------------------------------------------------------ */
+let viewLang = "orig";   // "orig" | "en"
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function currentMarkdown() {
+  return viewLang === "en" && session?.translation ? session.translation.text : sessionMarkdown(session);
+}
 function sessionMarkdown(s) {
   return s.segments.map((g) => (g.label ? `\n\n---\n\n> **İstek:** ${g.label}\n\n` : "") + g.text).join("");
 }
 function renderSession(streaming = false) {
   const out = $("#output");
-  out.innerHTML = renderMd(sessionMarkdown(session));
+  if (viewLang === "en" && !session.translation) viewLang = "orig";
+  out.innerHTML = renderMd(currentMarkdown());
+  $("#langToggle").classList.toggle("hidden", !session.translation);
+  $$("#langToggle button").forEach((b) => b.classList.toggle("active", b.dataset.lang === viewLang));
+  const stale = session.translation && session.translation.srcLen !== sessionMarkdown(session).length;
+  $("#translateBtn").textContent = session.translation && !stale ? "🇬🇧 İngilizceyi göster" : stale ? "🇬🇧 Çeviriyi güncelle" : "🇬🇧 İngilizceye çevir";
   out.classList.toggle("cursor", streaming);
   const u = session.usage;
   $("#usage").textContent = u.output_tokens
@@ -322,7 +333,36 @@ function setRunning(on) {
   const hasAnswer = !!session?.messages.some((m) => m.role === "assistant");
   $("#actions").classList.toggle("hidden", on || !session?.segments.some((g) => g.text));
   $("#followBox").classList.toggle("hidden", on || !hasAnswer);
+  $("#translateBtn").disabled = on;
+  if (!on && hasAnswer) setTimeout(() => preloadPdf().catch(() => {}), 500);
 }
+
+/* Ortak akış çağrısı: metin geldikçe onText çağrılır, son mesajı döndürür. */
+async function streamCall(params, onText) {
+  const client = makeClient(store.get("apiKey", ""));
+  if (FALLBACK_MODELS.has(params.model)) { params.betas = ["server-side-fallback-2026-07-01"]; params.fallbacks = "default"; }
+  const status = $("#status");
+  let gotText = false;
+  const stream = client.beta.messages.stream(params);
+  running = { stream };
+  for await (const ev of stream) {
+    if (ev.type === "content_block_start" && ev.content_block.type === "fallback") {
+      status.textContent = "Yedek modele geçildi, devam ediliyor…";
+    } else if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") {
+      if (!gotText) { gotText = true; status.textContent = "Yazılıyor…"; }
+      onText(ev.delta.text); scheduleRender();
+    }
+  }
+  const msg = await stream.finalMessage();
+  const u = msg.usage || {};
+  session.usage.input_tokens += u.input_tokens || 0;
+  session.usage.cache_read += u.cache_read_input_tokens || 0;
+  session.usage.cache_write += u.cache_creation_input_tokens || 0;
+  session.usage.output_tokens += u.output_tokens || 0;
+  session.usage.cost += costOf(params.model, u);
+  return msg;
+}
+const isAbort = (e) => e instanceof Anthropic.APIUserAbortError || e?.name === "AbortError";
 
 async function requestWakeLock() { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch { /* yok */ } }
 function releaseWakeLock() { wakeLock?.release?.().catch(() => {}); wakeLock = null; }
@@ -331,10 +371,8 @@ function releaseWakeLock() { wakeLock?.release?.().catch(() => {}); wakeLock = n
 async function runTurn(segment) {
   const key = store.get("apiKey", "");
   if (!key) { showView("settings"); toast("Önce API anahtarını gir"); return; }
-  const client = makeClient(key);
-  const model = session.model;
   const params = {
-    model,
+    model: session.model,
     max_tokens: session.maxTokens,
     system: SYSTEM_PROMPT,
     thinking: { type: "adaptive" },
@@ -342,32 +380,13 @@ async function runTurn(segment) {
     cache_control: { type: "ephemeral" },
     messages: session.messages,
   };
-  if (FALLBACK_MODELS.has(model)) { params.betas = ["server-side-fallback-2026-07-01"]; params.fallbacks = "default"; }
-
+  viewLang = "orig";
   $("#continueBox").classList.add("hidden");
   setRunning(true); requestWakeLock();
   const status = $("#status");
   status.textContent = "Kaynak okunuyor ve düşünülüyor…";
-  let gotText = false;
   try {
-    const stream = client.beta.messages.stream(params);
-    running = { stream };
-    for await (const ev of stream) {
-      if (ev.type === "content_block_start" && ev.content_block.type === "fallback") {
-        status.textContent = "Yedek modele geçildi, devam ediliyor…";
-      } else if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") {
-        if (!gotText) { gotText = true; status.textContent = "Yazılıyor…"; }
-        segment.text += ev.delta.text; scheduleRender();
-      }
-    }
-    const msg = await stream.finalMessage();
-    const u = msg.usage || {};
-    session.usage.input_tokens += u.input_tokens || 0;
-    session.usage.cache_read += u.cache_read_input_tokens || 0;
-    session.usage.cache_write += u.cache_creation_input_tokens || 0;
-    session.usage.output_tokens += u.output_tokens || 0;
-    session.usage.cost += costOf(model, u);
-
+    const msg = await streamCall(params, (t) => { segment.text += t; });
     if (msg.stop_reason === "refusal") {
       status.textContent = "⚠️ Model bu isteği yanıtlamadı.";
       if (!segment.text) segment.text = "_Model bu içeriği işlemeyi reddetti. Farklı bir kaynak veya istekle tekrar dene._";
@@ -383,8 +402,7 @@ async function runTurn(segment) {
     }
   } catch (e) {
     status.textContent = "";
-    const aborted = e instanceof Anthropic.APIUserAbortError || e?.name === "AbortError";
-    if (aborted) {
+    if (isAbort(e)) {
       status.textContent = "■ Durduruldu";
       // Yarım kalan cevabı geçmişe metin olarak ekle ki takip istekleri çalışsın
       if (segment.text) session.messages.push({ role: "assistant", content: [{ type: "text", text: segment.text.trimEnd() }] });
@@ -425,6 +443,7 @@ $("#runBtn").addEventListener("click", async () => {
   if (!blocks.length) { toast("Dosyalarda okunabilir içerik bulunamadı"); return; }
 
   const lvl = LEVELS[$("#detailLevel").value];
+  $("#pdfReady").classList.add("hidden");
   session = {
     id: crypto.randomUUID(), created: Date.now(), title: "Özet",
     model: $("#model").value, effort: $("#effort").value, maxTokens: lvl.maxTokens, level: lvl.name,
@@ -459,25 +478,105 @@ $("#followBtn").addEventListener("click", async () => {
 
 $("#stopBtn").addEventListener("click", () => running?.stream?.abort());
 
+/* ---- İngilizce çeviri ---- */
+const TRANSLATE_SYSTEM = `You are a professional academic translator. Translate study notes into natural, accurate English.
+- Preserve the Markdown structure exactly: headings, lists, tables, bold/italic, blockquotes, code spans and formulas.
+- Use standard English academic terminology for the subject. Keep proper nouns as they are.
+- Translate everything, including labels such as "İstek", "Kısa Özet", "Anahtar Kavramlar", "(ek açıklama)".
+- Output only the translation, with no preface or comments.`;
+
+$("#translateBtn").addEventListener("click", async () => {
+  if (!session || running) return;
+  const src = sessionMarkdown(session);
+  if (session.translation && session.translation.srcLen === src.length && session.translation.done) {
+    viewLang = "en"; renderSession(false); return;
+  }
+  if (!store.get("apiKey", "")) { showView("settings"); toast("Önce API anahtarını gir"); return; }
+  const prev = session.translation;
+  session.translation = { text: "", srcLen: src.length, done: false };
+  viewLang = "en";
+  setRunning(true); requestWakeLock();
+  const status = $("#status");
+  status.textContent = "İngilizceye çevriliyor…";
+  renderSession(true);
+  try {
+    const msg = await streamCall({
+      model: session.model, max_tokens: 64000, system: TRANSLATE_SYSTEM,
+      thinking: { type: "adaptive" }, output_config: { effort: "medium" },
+      messages: [{ role: "user", content: `Translate these study notes into English:\n\n<notes>\n${src}\n</notes>` }],
+    }, (t) => { session.translation.text += t; });
+    if (msg.stop_reason === "refusal") {
+      session.translation = prev; viewLang = "orig"; status.textContent = "⚠️ Çeviri yapılamadı.";
+    } else {
+      session.translation.done = msg.stop_reason !== "max_tokens";
+      status.textContent = session.translation.done ? "✅ Çeviri tamamlandı" : "⏸ Çeviri uzunluk sınırına ulaştı";
+    }
+  } catch (e) {
+    if (isAbort(e)) { status.textContent = "■ Durduruldu"; if (!session.translation.text) { session.translation = prev; viewLang = "orig"; } }
+    else { session.translation = prev; viewLang = "orig"; status.textContent = ""; toast(explainError(e), 6000); }
+  } finally {
+    running = null; releaseWakeLock();
+    clearTimeout(renderTimer); renderTimer = null;
+    renderSession(false); setRunning(false);
+    await saveSession();
+  }
+});
+
+$("#langToggle").addEventListener("click", (e) => {
+  const l = e.target.closest("button")?.dataset.lang; if (!l || running) return;
+  viewLang = l; renderSession(false);
+});
+
+/* ---- PDF ---- */
+const safeName = (s) => s.replace(/[\\/:*?"<>|]/g, "-").slice(0, 80);
+function exportBaseName() { return safeName(session.title) + (viewLang === "en" ? " (EN)" : ""); }
+function downloadBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+let readyPdf = null;
+async function deliverPdf(file) {
+  if (isIOS && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: file.name }); $("#pdfReady").classList.add("hidden"); }
+    catch (e) {
+      if (e?.name === "NotAllowedError") { readyPdf = file; $("#pdfReady").classList.remove("hidden"); toast("PDF hazır, kaydetmek için düğmeye dokun"); }
+    }
+  } else {
+    downloadBlob(file, file.name); $("#pdfReady").classList.add("hidden"); toast("PDF indirildi");
+  }
+}
+$("#pdfReady").addEventListener("click", () => readyPdf && deliverPdf(readyPdf));
+async function exportPdf(btn) {
+  const old = btn.textContent; btn.disabled = true; btn.textContent = "⏳ PDF hazırlanıyor…";
+  try {
+    const md = currentMarkdown();
+    const title = viewLang === "en" ? titleFrom(md) : session.title;
+    const blob = await markdownToPdfBlob(md, title);
+    await deliverPdf(new File([blob], `${exportBaseName()}.pdf`, { type: "application/pdf" }));
+  } catch (e) { console.error(e); toast("PDF oluşturulamadı: " + (e?.message || e), 5000); }
+  finally { btn.disabled = false; btn.textContent = old; }
+}
+
 /* ---- Paylaş / kopyala / indir / yazdır ---- */
 $("#actions").addEventListener("click", async (e) => {
-  const act = e.target.closest("button")?.dataset.act; if (!act || !session) return;
-  const md = sessionMarkdown(session);
+  const btn = e.target.closest("button"); const act = btn?.dataset.act; if (!act || !session || running) return;
+  const md = currentMarkdown();
   if (act === "copy") {
     try { await navigator.clipboard.writeText(md); toast("Kopyalandı"); } catch { toast("Kopyalanamadı"); }
   } else if (act === "share") {
     if (navigator.share) {
       try {
-        const f = new File([md], `${session.title}.md`, { type: "text/markdown" });
+        const f = new File([md], `${exportBaseName()}.md`, { type: "text/markdown" });
         if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f], title: session.title });
         else await navigator.share({ title: session.title, text: md });
       } catch { /* iptal */ }
     } else { toast("Bu cihaz paylaşımı desteklemiyor"); }
   } else if (act === "download") {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown;charset=utf-8" }));
-    a.download = `${session.title.replace(/[\\/:*?"<>|]/g, "-")}.md`; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    downloadBlob(new Blob([md], { type: "text/markdown;charset=utf-8" }), `${exportBaseName()}.md`);
+  } else if (act === "pdf") {
+    await exportPdf(btn);
   } else if (act === "print") {
     window.print();
   }
@@ -503,6 +602,7 @@ $("#historyList").addEventListener("click", async (e) => {
   if (del) { if (confirm("Bu özet silinsin mi?")) { await db.del(del); loadHistory(); } return; }
   const id = e.target.closest("li")?.dataset.id; if (!id || running) return;
   session = await db.get(id); if (!session) return;
+  viewLang = "orig"; $("#pdfReady").classList.add("hidden");
   showView("summarize");
   $("#outputCard").classList.remove("hidden");
   $("#status").textContent = "";

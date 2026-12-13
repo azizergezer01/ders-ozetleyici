@@ -94,6 +94,10 @@
           <h2 id="outTitle">Özet</h2>
           <span id="status" class="status"></span>
         </div>
+        <div id="langToggle" class="seg hidden">
+          <button data-lang="orig" class="active">Orijinal</button>
+          <button data-lang="en">English</button>
+        </div>
         <div id="output" class="markdown"></div>
         <div id="usage" class="hint"></div>
 
@@ -101,11 +105,18 @@
           <button id="continueBtn" class="btn secondary">↪ Kaldığı yerden devam et</button>
         </div>
 
-        <div id="actions" class="row wrap gap hidden">
-          <button class="btn small" data-act="copy">📋 Kopyala</button>
-          <button class="btn small" data-act="share">📤 Paylaş</button>
-          <button class="btn small" data-act="download">⬇️ .md indir</button>
-          <button class="btn small" data-act="print">🖨️ PDF / Yazdır</button>
+        <div id="actions" class="hidden">
+          <div class="row wrap gap">
+            <button class="btn primary small" data-act="pdf">📄 PDF indir</button>
+            <button id="translateBtn" class="btn secondary small">🇬🇧 İngilizceye çevir</button>
+          </div>
+          <button id="pdfReady" class="btn primary small hidden">📥 PDF hazır — Kaydet</button>
+          <div class="row wrap gap">
+            <button class="btn small" data-act="copy">📋 Kopyala</button>
+            <button class="btn small" data-act="share">📤 Paylaş</button>
+            <button class="btn small" data-act="download">⬇️ .md</button>
+            <button class="btn small" data-act="print">🖨️ Yazdır</button>
+          </div>
         </div>
 
         <div id="followBox" class="follow hidden">
@@ -164,7 +175,7 @@
         <button id="clearHistory" class="btn danger">Geçmişi sil</button>
         <button id="clearAll" class="btn danger">Anahtar dahil her şeyi sil</button>
       </div>
-      <p class="hint center">Ders Özetleyici · v1.0</p>
+      <p class="hint center">Ders Özetleyici · v1.1</p>
     </section>
   </main>
 

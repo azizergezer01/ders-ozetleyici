@@ -1,6 +1,6 @@
 // Uygulama kabuğunu önbelleğe alır; API isteklerine dokunmaz.
-const CACHE = "ozetleyici-v1";
-const ASSETS = ["./", "index.html", "styles.css", "app.js", "vendor/libs.js", "manifest.webmanifest",
+const CACHE = "ozetleyici-v2";
+const ASSETS = ["./", "index.html", "styles.css", "app.js", "vendor/libs.js", "pdf.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
