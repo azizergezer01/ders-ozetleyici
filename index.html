@@ -23,7 +23,7 @@
     <!-- ============ ÖZETLE ============ -->
     <section id="view-summarize" class="view active">
       <div id="keyWarning" class="card warn hidden">
-        Başlamak için <b>Ayarlar</b> sekmesinden Claude API anahtarını gir.
+        Başlamak için <b>Ayarlar</b> sekmesinden API anahtarını gir. Google Gemini anahtarı ücretsizdir.
       </div>
 
       <div class="card">
@@ -136,13 +136,58 @@
     <!-- ============ AYARLAR ============ -->
     <section id="view-settings" class="view">
       <div class="card">
-        <h2>Claude API anahtarı</h2>
-        <div class="row gap">
-          <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" class="grow">
-          <button id="toggleKey" class="btn small">👁</button>
+        <h2>Yapay zeka servisi</h2>
+        <div id="providerSeg" class="seg">
+          <button data-p="gemini">Google Gemini · Ücretsiz</button>
+          <button data-p="claude">Anthropic Claude · Ücretli</button>
         </div>
-        <p class="hint">Anahtar yalnızca bu cihazda saklanır ve doğrudan Anthropic'e gönderilir.
-          Anahtarı <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> adresinden alabilirsin.</p>
+
+        <div id="geminiBox">
+          <label class="field">Gemini API anahtarı
+            <div class="row gap">
+              <input id="geminiKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…" class="grow">
+              <button class="btn small toggleKey" data-for="geminiKey">👁</button>
+            </div>
+          </label>
+          <p class="hint">Ücretsiz anahtar: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> adresinde Google hesabınla giriş yap, <b>Create API key</b>'e bas. Kredi kartı gerekmez.</p>
+          <label class="field">Model
+            <select id="geminiModel">
+              <option value="auto">Otomatik — kota dolunca diğer ücretsiz modele geç (önerilen)</option>
+              <option value="gemini-4-hydrogen">Gemini 4 Hydrogen — en yeni</option>
+              <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
+              <option value="gemini-3.6-flash">Gemini 3.6 Flash</option>
+              <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite — en yüksek kota</option>
+            </select>
+          </label>
+          <p class="hint">Ücretsiz katmanda günlük ve dakikalık istek sınırı var. "Otomatik" seçiliyken bir modelin kotası dolarsa uygulama sıradaki ücretsiz modele kendiliğinden geçer. Google, ücretsiz katmandaki içerikleri ürünlerini geliştirmek için kullanabilir; özel belgeler için bunu göz önünde bulundur.</p>
+        </div>
+
+        <div id="claudeBox">
+          <label class="field">Claude API anahtarı
+            <div class="row gap">
+              <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" class="grow">
+              <button class="btn small toggleKey" data-for="apiKey">👁</button>
+            </div>
+          </label>
+          <p class="hint">Anahtarı <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> adresinden alabilirsin; kredi yüklemek gerekir.</p>
+          <label class="field">Model
+            <select id="model">
+              <option value="claude-opus-5-5">Claude Opus 5.5 — en iyi kalite</option>
+              <option value="claude-sonnet-5-5">Claude Sonnet 5.5 — hızlı, yarı fiyat</option>
+              <option value="claude-haiku-5-5">Claude Haiku 5.5 — çok ucuz</option>
+            </select>
+          </label>
+          <label class="field">Düşünme derinliği
+            <select id="effort">
+              <option value="low">Düşük — hızlı</option>
+              <option value="medium">Orta</option>
+              <option value="high" selected>Yüksek (önerilen)</option>
+              <option value="xhigh">Çok yüksek — yavaş, daha pahalı</option>
+            </select>
+          </label>
+          <p class="hint" id="priceInfo"></p>
+        </div>
+
         <div class="row gap">
           <button id="saveKey" class="btn primary grow">Kaydet</button>
           <button id="testKey" class="btn secondary grow">Bağlantıyı test et</button>
@@ -151,31 +196,11 @@
       </div>
 
       <div class="card">
-        <h2>Model</h2>
-        <label class="field">
-          <select id="model">
-            <option value="claude-opus-5-5">Claude Opus 5.5 — en iyi kalite (önerilen)</option>
-            <option value="claude-sonnet-5-5">Claude Sonnet 5.5 — hızlı, yarı fiyat</option>
-            <option value="claude-haiku-5-5">Claude Haiku 5.5 — çok ucuz, basit özetler</option>
-          </select>
-        </label>
-        <label class="field">Düşünme derinliği
-          <select id="effort">
-            <option value="low">Düşük — hızlı</option>
-            <option value="medium">Orta</option>
-            <option value="high" selected>Yüksek (önerilen)</option>
-            <option value="xhigh">Çok yüksek — yavaş, daha pahalı</option>
-          </select>
-        </label>
-        <p class="hint" id="priceInfo"></p>
-      </div>
-
-      <div class="card">
         <h2>Veri</h2>
         <button id="clearHistory" class="btn danger">Geçmişi sil</button>
         <button id="clearAll" class="btn danger">Anahtar dahil her şeyi sil</button>
       </div>
-      <p class="hint center">Ders Özetleyici · v1.1</p>
+      <p class="hint center">Ders Özetleyici · v1.2</p>
     </section>
   </main>
 

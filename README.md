@@ -4,10 +4,18 @@ Yapay zeka (Claude) ile ders dokümanlarından ayarlanabilir detayda özet ve de
 
 ## Kurulum
 
-### 1. Claude API anahtarı
-1. https://console.anthropic.com adresinde hesap aç.
-2. **Billing** bölümünden kredi yükle (ör. 5–10 $ uzun süre yeter).
-3. **API Keys → Create Key** ile anahtar oluştur ve kopyala (`sk-ant-…`).
+### 1. API anahtarı
+**Ücretsiz (önerilen): Google Gemini**
+1. https://aistudio.google.com/apikey adresinde Google hesabınla giriş yap.
+2. **Create API key** ile anahtar oluştur ve kopyala (`AIza…`). Kredi kartı gerekmez.
+3. Uygulamada **Ayarlar → Google Gemini · Ücretsiz** seçiliyken anahtarı yapıştır.
+
+Ücretsiz katmanda günlük/dakikalık istek sınırı vardır. Model "Otomatik" iken bir modelin kotası dolarsa uygulama sıradaki ücretsiz Gemini modeline geçer (Gemini 4 Hydrogen → 3.8 Flash → 3.6 Flash → 3.5 Flash-Lite → 3.1 Flash-Lite). Google ücretsiz katmandaki içerikleri ürün geliştirmek için kullanabilir.
+
+**Ücretli (en yüksek kalite): Anthropic Claude**
+1. https://console.anthropic.com adresinde hesap aç, **Billing**'den kredi yükle.
+2. **API Keys → Create Key** ile anahtar oluştur (`sk-ant-…`).
+3. Uygulamada **Ayarlar → Anthropic Claude** seç ve anahtarı yapıştır.
 
 ### 2. GitHub Pages ile yayınlama
 1. Bu dosyaları bir GitHub deposuna koy (depo **Public** olmalı; ücretsiz hesapta Pages yalnızca açık depolarda çalışır).
@@ -32,6 +40,7 @@ Yapay zeka (Claude) ile ders dokümanlarından ayarlanabilir detayda özet ve de
 - Özet yazılırken uygulamadan çıkma; iOS arka plandaki bağlantıyı keser.
 
 ## Maliyet (yaklaşık)
+Gemini ücretsiz katmanı: 0 $. Claude kullanırsan:
 | Model | 1M giriş token | 1M çıkış token | 20 sayfalık PDF, çok detaylı özet |
 |---|---|---|---|
 | Opus 5.5 (varsayılan) | $4 | $20 | ≈ $0.25–0.60 |

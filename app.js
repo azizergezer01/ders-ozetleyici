@@ -1,5 +1,6 @@
 import { Anthropic, marked, DOMPurify, mammoth } from "./vendor/libs.js";
 import { markdownToPdfBlob, preloadPdf } from "./pdf.js";
+import { GEMINI_CHAIN, GeminiError, geminiStreamOnce, listGeminiModels } from "./gemini.js";
 
 /* ------------------------------------------------------------------ */
 /* Sabitler                                                            */
@@ -118,8 +119,11 @@ function showView(v) {
 /* ------------------------------------------------------------------ */
 /* Ayarlar                                                             */
 /* ------------------------------------------------------------------ */
-const SETTING_IDS = ["model", "effort", "detailLevel", "format", "outLang",
+const SETTING_IDS = ["model", "effort", "geminiModel", "detailLevel", "format", "outLang",
   "optTldr", "optTerms", "optExamples", "optFormulas", "optTables", "optQuestions", "optMnemonics"];
+const KEY_STORE = { gemini: "geminiKey", claude: "apiKey" };
+const provider = () => store.get("provider", "gemini");
+const keyFor = (p) => store.get(KEY_STORE[p], "");
 function loadSettings() {
   const s = store.get("settings", {});
   for (const id of SETTING_IDS) {
@@ -127,7 +131,8 @@ function loadSettings() {
     if (el.type === "checkbox") el.checked = s[id]; else el.value = s[id];
   }
   $("#apiKey").value = store.get("apiKey", "");
-  updateDetailDesc(); updatePriceInfo(); updateKeyWarning();
+  $("#geminiKey").value = store.get("geminiKey", "");
+  updateDetailDesc(); updatePriceInfo(); updateProviderUI();
 }
 function saveSettings() {
   const s = {};
@@ -145,22 +150,43 @@ function updatePriceInfo() {
   $("#priceInfo").innerHTML = `Fiyat: 1M giriş token’ı $${pi}, 1M çıkış token’ı $${po}. ` +
     `Kabaca 20 sayfalık bir PDF ≈ 15–30 bin token. Her özetin tahmini maliyeti özetin altında gösterilir.`;
 }
-function updateKeyWarning() { $("#keyWarning").classList.toggle("hidden", !!store.get("apiKey", "")); }
+function updateProviderUI() {
+  const p = provider();
+  $$("#providerSeg button").forEach((b) => b.classList.toggle("active", b.dataset.p === p));
+  $("#geminiBox").classList.toggle("hidden", p !== "gemini");
+  $("#claudeBox").classList.toggle("hidden", p !== "claude");
+  $("#keyMsg").textContent = "";
+  updateKeyWarning();
+}
+function updateKeyWarning() { $("#keyWarning").classList.toggle("hidden", !!keyFor(provider())); }
+$("#providerSeg").addEventListener("click", (e) => {
+  const p = e.target.closest("button")?.dataset.p; if (!p) return;
+  store.set("provider", p); updateProviderUI();
+});
 
-$("#toggleKey").addEventListener("click", () => {
-  const k = $("#apiKey"); k.type = k.type === "password" ? "text" : "password";
-});
-$("#saveKey").addEventListener("click", () => {
-  store.set("apiKey", $("#apiKey").value.trim()); updateKeyWarning(); toast("Anahtar kaydedildi");
-});
+$$(".toggleKey").forEach((b) => b.addEventListener("click", () => {
+  const k = $("#" + b.dataset.for); k.type = k.type === "password" ? "text" : "password";
+}));
+function saveKeys() {
+  store.set("apiKey", $("#apiKey").value.trim()); store.set("geminiKey", $("#geminiKey").value.trim()); updateKeyWarning();
+}
+$("#saveKey").addEventListener("click", () => { saveKeys(); toast("Kaydedildi"); });
 $("#testKey").addEventListener("click", async () => {
-  const key = $("#apiKey").value.trim(); const msg = $("#keyMsg");
+  const p = provider(); const msg = $("#keyMsg");
+  const key = (p === "gemini" ? $("#geminiKey") : $("#apiKey")).value.trim();
   if (!key) { msg.textContent = "Önce anahtarı gir."; return; }
   msg.textContent = "Test ediliyor…";
   try {
-    const m = await makeClient(key).models.retrieve($("#model").value);
-    store.set("apiKey", key); updateKeyWarning();
-    msg.textContent = `✅ Bağlantı başarılı (${m.display_name ?? m.id}). Anahtar kaydedildi.`;
+    if (p === "gemini") {
+      const names = await listGeminiModels(key);
+      const free = GEMINI_CHAIN.filter((m) => names.includes(m));
+      saveKeys();
+      msg.textContent = `✅ Bağlantı başarılı. Kullanılabilir ücretsiz modeller: ${free.join(", ") || "listede bulunamadı"}. Anahtar kaydedildi.`;
+    } else {
+      const m = await makeClient(key).models.retrieve($("#model").value);
+      saveKeys();
+      msg.textContent = `✅ Bağlantı başarılı (${m.display_name ?? m.id}). Anahtar kaydedildi.`;
+    }
   } catch (e) { msg.textContent = "❌ " + explainError(e); }
 });
 $("#clearHistory").addEventListener("click", async () => {
@@ -266,6 +292,16 @@ function makeClient(key) {
 }
 
 function explainError(e) {
+  if (e instanceof GeminiError) {
+    if (e.status === 429) return "Gemini ücretsiz kotası doldu. Biraz bekle (dakikalık sınır) ya da yarın tekrar dene; Ayarlar’dan başka bir model de seçebilirsin.";
+    if (e.reason === "API_KEY_INVALID" || /api key/i.test(e.message)) return "Gemini API anahtarı geçersiz. Ayarlar’dan kontrol et.";
+    if (e.status === 404) return "Bu Gemini modeli bulunamadı. Ayarlar’dan “Otomatik” seç.";
+    if (/location is not supported/i.test(e.message)) return "Gemini API bulunduğun bölgede kullanılamıyor.";
+    if (e.status === 413 || /too large|payload/i.test(e.message)) return "Dosyalar Gemini için çok büyük (toplam ~20 MB sınırı). Daha küçük parçalara böl.";
+    if (e.status >= 500) return "Google sunucularında geçici sorun. Biraz sonra tekrar dene.";
+    return `Gemini hatası (${e.status}): ${e.message}`;
+  }
+  if (e instanceof TypeError && /fetch/i.test(e.message)) return "Bağlantı kurulamadı. İnterneti kontrol et.";
   if (e instanceof Anthropic.APIUserAbortError) return "Durduruldu.";
   if (e instanceof Anthropic.AuthenticationError) return "API anahtarı geçersiz. Ayarlar’dan kontrol et.";
   if (e instanceof Anthropic.PermissionDeniedError) return "Bu anahtarın bu modele erişim izni yok.";
@@ -319,7 +355,7 @@ function renderSession(streaming = false) {
   out.classList.toggle("cursor", streaming);
   const u = session.usage;
   $("#usage").textContent = u.output_tokens
-    ? `Kullanım: ${(u.input_tokens + u.cache_read + u.cache_write).toLocaleString("tr-TR")} giriş + ${u.output_tokens.toLocaleString("tr-TR")} çıkış token · tahmini maliyet ≈ $${u.cost.toFixed(3)}`
+    ? `Kullanım: ${(u.input_tokens + u.cache_read + u.cache_write).toLocaleString("tr-TR")} giriş + ${u.output_tokens.toLocaleString("tr-TR")} çıkış token · ${session.provider === "gemini" ? `ücretsiz (${session.lastModel || "Gemini"})` : `tahmini maliyet ≈ $${u.cost.toFixed(3)}`}`
     : "";
 }
 let renderTimer = null;
@@ -338,8 +374,36 @@ function setRunning(on) {
 }
 
 /* Ortak akış çağrısı: metin geldikçe onText çağrılır, son mesajı döndürür. */
+async function geminiCall(params, onText) {
+  const key = keyFor("gemini");
+  const chain = params.model === "auto" ? GEMINI_CHAIN : [params.model];
+  const ctrl = new AbortController();
+  running = { stream: { abort: () => ctrl.abort() } };
+  const status = $("#status");
+  let gotText = false, lastErr;
+  for (let i = 0; i < chain.length; i++) {
+    try {
+      const msg = await geminiStreamOnce(chain[i], params, key, (t) => {
+        if (!gotText) { gotText = true; status.textContent = `Yazılıyor… (${chain[i]})`; }
+        onText(t); scheduleRender();
+      }, ctrl.signal);
+      session.usage.input_tokens += msg.usage.input_tokens;
+      session.usage.output_tokens += msg.usage.output_tokens;
+      session.lastModel = msg.model;
+      return msg;
+    } catch (e) {
+      lastErr = e;
+      const retriable = e instanceof GeminiError && (e.status === 429 || e.status === 404 || e.status >= 500);
+      if (gotText || !retriable || i === chain.length - 1) throw e;
+      status.textContent = `${chain[i]} kullanılamadı, ${chain[i + 1]} deneniyor…`;
+    }
+  }
+  throw lastErr;
+}
+
 async function streamCall(params, onText) {
-  const client = makeClient(store.get("apiKey", ""));
+  if (session.provider === "gemini") return geminiCall(params, onText);
+  const client = makeClient(keyFor("claude"));
   if (FALLBACK_MODELS.has(params.model)) { params.betas = ["server-side-fallback-2026-07-01"]; params.fallbacks = "default"; }
   const status = $("#status");
   let gotText = false;
@@ -363,14 +427,14 @@ async function streamCall(params, onText) {
   return msg;
 }
 const isAbort = (e) => e instanceof Anthropic.APIUserAbortError || e?.name === "AbortError";
+const costText = (s) => s.provider === "gemini" ? "ücretsiz" : `≈ $${(s.usage?.cost || 0).toFixed(3)}`;
 
 async function requestWakeLock() { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch { /* yok */ } }
 function releaseWakeLock() { wakeLock?.release?.().catch(() => {}); wakeLock = null; }
 
 /* Bir tur çalıştırır: session.messages zaten son user mesajıyla bitiyor olmalı. */
 async function runTurn(segment) {
-  const key = store.get("apiKey", "");
-  if (!key) { showView("settings"); toast("Önce API anahtarını gir"); return; }
+  if (!keyFor(session.provider)) { showView("settings"); toast("Önce API anahtarını gir"); return; }
   const params = {
     model: session.model,
     max_tokens: session.maxTokens,
@@ -435,18 +499,23 @@ async function saveSession() {
 $("#runBtn").addEventListener("click", async () => {
   if (running) return;
   if (!files.length && !$("#pasteText").value.trim()) { toast("Önce bir dosya seç veya metin yapıştır"); return; }
+  if (!keyFor(provider())) { showView("settings"); toast("Önce API anahtarını gir"); return; }
   $("#runBtn").disabled = true; $("#runBtn").textContent = "Dosyalar hazırlanıyor…";
   let blocks;
   try { blocks = await buildSourceBlocks(); }
   catch (e) { toast("Dosya okunamadı: " + e.message, 5000); return; }
   finally { $("#runBtn").disabled = false; $("#runBtn").textContent = "✨ Özetle"; }
   if (!blocks.length) { toast("Dosyalarda okunabilir içerik bulunamadı"); return; }
+  const b64Size = blocks.reduce((n, b) => n + (b.source?.type === "base64" ? b.source.data.length : 0), 0);
+  if (provider() === "gemini" && b64Size > 19 * 1048576) { toast("Dosyalar Gemini için çok büyük (toplam ~14 MB sınırı). Daha az veya daha küçük dosya seç.", 5000); return; }
 
   const lvl = LEVELS[$("#detailLevel").value];
   $("#pdfReady").classList.add("hidden");
   session = {
     id: crypto.randomUUID(), created: Date.now(), title: "Özet",
-    model: $("#model").value, effort: $("#effort").value, maxTokens: lvl.maxTokens, level: lvl.name,
+    provider: provider(),
+    model: provider() === "gemini" ? $("#geminiModel").value : $("#model").value,
+    effort: $("#effort").value, maxTokens: lvl.maxTokens, level: lvl.name,
     sources: files.map((x) => x.file.name).concat($("#pasteText").value.trim() ? ["Yapıştırılan metin"] : []),
     messages: [{ role: "user", content: [...blocks, { type: "text", text: buildInstruction() }] }],
     segments: [{ text: "" }],
@@ -491,7 +560,7 @@ $("#translateBtn").addEventListener("click", async () => {
   if (session.translation && session.translation.srcLen === src.length && session.translation.done) {
     viewLang = "en"; renderSession(false); return;
   }
-  if (!store.get("apiKey", "")) { showView("settings"); toast("Önce API anahtarını gir"); return; }
+  if (!keyFor(session.provider)) { showView("settings"); toast("Önce API anahtarını gir"); return; }
   const prev = session.translation;
   session.translation = { text: "", srcLen: src.length, done: false };
   viewLang = "en";
@@ -592,7 +661,7 @@ async function loadHistory() {
     <li data-id="${s.id}">
       <div class="meta">
         <div class="t">${escapeHtml(s.title)}</div>
-        <div class="s">${new Date(s.created).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" })} · ${escapeHtml(s.level || "")} · $${(s.usage?.cost || 0).toFixed(3)}</div>
+        <div class="s">${new Date(s.created).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" })} · ${escapeHtml(s.level || "")} · ${costText(s)}</div>
       </div>
       <button data-del="${s.id}" aria-label="Sil">🗑</button>
     </li>`).join("");
