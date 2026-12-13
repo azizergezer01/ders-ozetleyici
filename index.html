@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ders Özetleyici</title>
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Özetleyici">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="screenTitle">Özetle</h1>
+  </header>
+
+  <main>
+    <!-- ============ ÖZETLE ============ -->
+    <section id="view-summarize" class="view active">
+      <div id="keyWarning" class="card warn hidden">
+        Başlamak için <b>Ayarlar</b> sekmesinden Claude API anahtarını gir.
+      </div>
+
+      <div class="card">
+        <h2>1. Kaynak</h2>
+        <div class="row gap">
+          <label class="btn secondary grow">
+            📄 Dosya seç
+            <input id="fileInput" type="file" multiple hidden
+              accept=".pdf,.txt,.md,.docx,.csv,.html,image/*,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+          </label>
+          <label class="btn secondary grow">
+            📷 Fotoğraf çek
+            <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
+          </label>
+        </div>
+        <p class="hint">PDF, Word (.docx), metin dosyası veya ders notu fotoğrafları. Birden fazla dosya seçebilirsin.</p>
+        <ul id="fileList" class="file-list"></ul>
+        <textarea id="pasteText" rows="4" placeholder="…veya metni buraya yapıştır"></textarea>
+      </div>
+
+      <div class="card">
+        <h2>2. Detay seviyesi</h2>
+        <input id="detailLevel" type="range" min="1" max="5" step="1" value="4">
+        <div class="ticks"><span>Kısa</span><span>Orta</span><span>Detaylı</span><span>Çok detaylı</span><span>Maksimum</span></div>
+        <p id="detailDesc" class="detail-desc"></p>
+
+        <details class="more">
+          <summary>Gelişmiş seçenekler</summary>
+
+          <label class="field">Biçim
+            <select id="format">
+              <option value="structured">Başlıklı ders notu (önerilen)</option>
+              <option value="bullets">Madde madde</option>
+              <option value="prose">Akıcı paragraflar</option>
+              <option value="qa">Soru–cevap</option>
+            </select>
+          </label>
+
+          <fieldset class="checks">
+            <legend>Ekle</legend>
+            <label><input type="checkbox" id="optTldr" checked> Başta kısa özet</label>
+            <label><input type="checkbox" id="optTerms" checked> Anahtar kavramlar sözlüğü</label>
+            <label><input type="checkbox" id="optExamples" checked> Örnekler</label>
+            <label><input type="checkbox" id="optFormulas" checked> Formül / tanımlar</label>
+            <label><input type="checkbox" id="optTables"> Karşılaştırma tabloları</label>
+            <label><input type="checkbox" id="optQuestions"> Çalışma / sınav soruları</label>
+            <label><input type="checkbox" id="optMnemonics"> Akılda tutma ipuçları</label>
+          </fieldset>
+
+          <label class="field">Özetin dili
+            <select id="outLang">
+              <option value="Türkçe">Türkçe</option>
+              <option value="kaynakla aynı dil">Kaynakla aynı dil</option>
+              <option value="İngilizce">İngilizce</option>
+            </select>
+          </label>
+
+          <label class="field">Odak / özel istek (isteğe bağlı)
+            <input id="focus" type="text" placeholder="ör. 3. üniteye ve sınav konularına odaklan">
+          </label>
+        </details>
+      </div>
+
+      <button id="runBtn" class="btn primary big">✨ Özetle</button>
+
+      <div id="outputCard" class="card hidden">
+        <div class="row between">
+          <h2 id="outTitle">Özet</h2>
+          <span id="status" class="status"></span>
+        </div>
+        <div id="output" class="markdown"></div>
+        <div id="usage" class="hint"></div>
+
+        <div id="continueBox" class="hidden">
+          <button id="continueBtn" class="btn secondary">↪ Kaldığı yerden devam et</button>
+        </div>
+
+        <div id="actions" class="row wrap gap hidden">
+          <button class="btn small" data-act="copy">📋 Kopyala</button>
+          <button class="btn small" data-act="share">📤 Paylaş</button>
+          <button class="btn small" data-act="download">⬇️ .md indir</button>
+          <button class="btn small" data-act="print">🖨️ PDF / Yazdır</button>
+        </div>
+
+        <div id="followBox" class="follow hidden">
+          <textarea id="followText" rows="2" placeholder="Takip isteği: ör. “2. bölümü daha da detaylandır” veya “bu konudan 10 test sorusu hazırla”"></textarea>
+          <button id="followBtn" class="btn secondary">Gönder</button>
+        </div>
+      </div>
+      <button id="stopBtn" class="btn danger floating hidden">■ Durdur</button>
+    </section>
+
+    <!-- ============ GEÇMİŞ ============ -->
+    <section id="view-history" class="view">
+      <div id="historyEmpty" class="card hint">Henüz kayıtlı özet yok.</div>
+      <ul id="historyList" class="history-list"></ul>
+    </section>
+
+    <!-- ============ AYARLAR ============ -->
+    <section id="view-settings" class="view">
+      <div class="card">
+        <h2>Claude API anahtarı</h2>
+        <div class="row gap">
+          <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" class="grow">
+          <button id="toggleKey" class="btn small">👁</button>
+        </div>
+        <p class="hint">Anahtar yalnızca bu cihazda saklanır ve doğrudan Anthropic'e gönderilir.
+          Anahtarı <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> adresinden alabilirsin.</p>
+        <div class="row gap">
+          <button id="saveKey" class="btn primary grow">Kaydet</button>
+          <button id="testKey" class="btn secondary grow">Bağlantıyı test et</button>
+        </div>
+        <p id="keyMsg" class="hint"></p>
+      </div>
+
+      <div class="card">
+        <h2>Model</h2>
+        <label class="field">
+          <select id="model">
+            <option value="claude-opus-5-5">Claude Opus 5.5 — en iyi kalite (önerilen)</option>
+            <option value="claude-sonnet-5-5">Claude Sonnet 5.5 — hızlı, yarı fiyat</option>
+            <option value="claude-haiku-5-5">Claude Haiku 5.5 — çok ucuz, basit özetler</option>
+          </select>
+        </label>
+        <label class="field">Düşünme derinliği
+          <select id="effort">
+            <option value="low">Düşük — hızlı</option>
+            <option value="medium">Orta</option>
+            <option value="high" selected>Yüksek (önerilen)</option>
+            <option value="xhigh">Çok yüksek — yavaş, daha pahalı</option>
+          </select>
+        </label>
+        <p class="hint" id="priceInfo"></p>
+      </div>
+
+      <div class="card">
+        <h2>Veri</h2>
+        <button id="clearHistory" class="btn danger">Geçmişi sil</button>
+        <button id="clearAll" class="btn danger">Anahtar dahil her şeyi sil</button>
+      </div>
+      <p class="hint center">Ders Özetleyici · v1.0</p>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button data-view="summarize" class="active"><span>✨</span>Özetle</button>
+    <button data-view="history"><span>🗂️</span>Geçmiş</button>
+    <button data-view="settings"><span>⚙️</span>Ayarlar</button>
+  </nav>
+
+  <div id="toast" class="toast"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
